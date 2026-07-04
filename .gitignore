@@ -1,0 +1,9 @@
+venv/
+data/chroma_db/
+data/extracted_images/
+__pycache__/
+*.pyc
+.env
+*.pt
+*.bin
+models/
