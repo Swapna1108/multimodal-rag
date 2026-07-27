@@ -1,6 +1,7 @@
 from sentence_transformers import SentenceTransformer
 import chromadb
-import ollama
+from groq import Groq
+import os
 
 # Load embedding model
 model = SentenceTransformer('all-MiniLM-L6-v2')
@@ -8,6 +9,7 @@ model = SentenceTransformer('all-MiniLM-L6-v2')
 # Connect to ChromaDB
 client = chromadb.PersistentClient(path="data/chroma_db")
 collection = client.get_or_create_collection(name="module4_text")
+groq_client = Groq(api_key=os.environ.get("GROQ_API_KEY"))
 
 def ask_question(query):
     # Step 1: Convert question to embedding
@@ -36,12 +38,12 @@ Question: {query}
 
 Answer:"""
 
-    response = ollama.chat(
-        model='llama3.2:3b',
-        messages=[{'role': 'user', 'content': prompt}]
-    )
-    
-    return response['message']['content'], results['metadatas'][0]
+response = groq_client.chat.completions.create(
+    model="llama-3.1-8b-instant",
+    messages=[{'role': 'user', 'content': prompt}]
+)
+
+return response.choices[0].message.content, results['metadatas'][0]
 
 # --- Test it ---
 print("RAG System Ready! Ask questions about your PDF.\n")

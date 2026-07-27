@@ -1,8 +1,0 @@
-streamlit
-PyMuPDF
-sentence-transformers
-chromadb
-ollama
-pillow
-pdfplumber
-torch

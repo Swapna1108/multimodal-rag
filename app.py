@@ -1,136 +1,231 @@
 import streamlit as st
 from sentence_transformers import SentenceTransformer
 import chromadb
-import ollama
 import fitz
 import hashlib
 import os
+from groq import Groq
+from dotenv import load_dotenv
+
+load_dotenv()
+groq_client = Groq(api_key=os.getenv("GROQ_API_KEY"))
 
 st.set_page_config(
-    page_title="AskMyPDF ✨",
+    page_title="AskMyPDF",
     page_icon="🌸",
     layout="wide"
 )
 
 st.markdown("""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600;1,400;1,600&family=Inter:wght@300;400;500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600;1,400;1,600&family=Inter:wght@300;400;500;600&display=swap');
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
 
 html, body, [class*="css"] {
     font-family: 'Inter', sans-serif !important;
+    background: #0a0a0f !important;
 }
 
 .stApp {
-    background: linear-gradient(145deg, #ff9a9e 0%, #fecfef 50%, #ffecd2 100%) !important;
-    background-attachment: fixed !important;
+    background: #0a0a0f !important;
 }
 
 [data-testid="stVerticalBlock"] > div {
-    background: rgba(255,255,255,0.75);
-    border-radius: 20px;
-    padding: 1rem;
-    backdrop-filter: blur(10px);
+    background: transparent !important;
+    padding: 0 !important;
+    border-radius: 0 !important;
+    backdrop-filter: none !important;
 }
 
 p, div, span, label, li {
-    color: #2d1b2e !important;
-    font-size: 0.95rem !important;
+    color: #e2e8f0 !important;
 }
 
 [data-testid="stFileUploader"],
-[data-testid="stFileUploader"] *,
-[data-testid="stFileDropzone"],
-[data-testid="stFileDropzone"] * {
-    background-color: #fff0f7 !important;
-    color: #7c1d4e !important;
-    border-color: #e879a0 !important;
+[data-testid="stFileUploader"] * {
+    background: #13131a !important;
+    color: #a78bfa !important;
+    border-color: #2d2d3d !important;
 }
 
 [data-testid="stFileDropzone"] {
-    border: 2.5px dashed #e879a0 !important;
-    border-radius: 14px !important;
-    background: #fff0f7 !important;
+    background: #13131a !important;
+    border: 2px dashed #2d2d3d !important;
+    border-radius: 12px !important;
+}
+
+[data-testid="stFileDropzone"] * {
+    color: #6b7280 !important;
 }
 
 [data-testid="stFileDropzone"] svg {
-    fill: #e879a0 !important;
-    color: #e879a0 !important;
-}
-
-section[data-testid="stFileDropzone"] > div {
-    background: #fff0f7 !important;
+    fill: #6d28d9 !important;
 }
 
 input[type="text"], textarea {
-    background: white !important;
-    border: 2px solid #e879a0 !important;
-    border-radius: 30px !important;
-    color: #2d1b2e !important;
-    padding: 12px 20px !important;
+    background: #13131a !important;
+    border: 1.5px solid #2d2d3d !important;
+    border-radius: 12px !important;
+    color: #e2e8f0 !important;
+    padding: 14px 18px !important;
     font-size: 0.95rem !important;
+    font-family: 'Inter', sans-serif !important;
+}
+
+input[type="text"]:focus {
+    border-color: #6d28d9 !important;
+    box-shadow: 0 0 0 3px rgba(109,40,217,0.15) !important;
 }
 
 .stButton button {
-    background: linear-gradient(135deg, #e879a0, #7c1d4e) !important;
+    background: linear-gradient(135deg, #6d28d9, #4f46e5) !important;
     color: white !important;
     border: none !important;
-    border-radius: 30px !important;
-    padding: 0.6rem 2rem !important;
+    border-radius: 12px !important;
+    padding: 0.75rem 2rem !important;
     font-weight: 600 !important;
     font-size: 0.95rem !important;
+    font-family: 'Inter', sans-serif !important;
+    width: 100% !important;
     transition: 0.2s !important;
 }
 
 .stButton button:hover {
-    transform: translateY(-2px) !important;
-    box-shadow: 0 6px 20px rgba(232,121,160,0.4) !important;
+    transform: translateY(-1px) !important;
+    box-shadow: 0 8px 24px rgba(109,40,217,0.35) !important;
 }
 
 .stSuccess {
-    background: #fff0f7 !important;
-    color: #7c1d4e !important;
-    border-left: 4px solid #e879a0 !important;
-    border-radius: 12px !important;
+    background: rgba(34,197,94,0.1) !important;
+    border-left: 3px solid #22c55e !important;
+    border-radius: 8px !important;
+    color: #86efac !important;
 }
 
-.stSpinner > div { border-top-color: #e879a0 !important; }
+.stSpinner > div { border-top-color: #6d28d9 !important; }
 
-::-webkit-scrollbar { width: 6px; }
-::-webkit-scrollbar-thumb { background: #f9a8d4; border-radius: 10px; }
+::-webkit-scrollbar { width: 5px; }
+::-webkit-scrollbar-track { background: #0a0a0f; }
+::-webkit-scrollbar-thumb { background: #2d2d3d; border-radius: 10px; }
 
-#MainMenu, footer { visibility: hidden; }
+#MainMenu, footer, header { visibility: hidden; }
 </style>
 """, unsafe_allow_html=True)
 
-# ── Header ──
+# ── NAVBAR ──
 st.markdown("""
-<div style='text-align:center; padding: 2.5rem 0 1.2rem;'>
-  <div style='
-    font-family: Cormorant Garamond, Georgia, serif;
-    font-size: 90px;
-    font-weight: 600;
-    font-style: italic;
-    color: #7c1d4e;
-    letter-spacing: 0.06em;
-    text-shadow: 0 2px 24px rgba(124,29,78,0.18);
-    line-height: 1.1;
-  '>
-    🌸 AskMyPDF
-  </div>
-  <div style='
-    color: #9d4070;
-    font-style: italic;
-    font-size: 20px;
-    letter-spacing: 0.1em;
-    font-family: Cormorant Garamond, Georgia, serif;
-    margin-top: 0.5rem;
-  '>
-    Your intelligent PDF companion ✨
-  </div>
+<div style='
+    background: #0d0d14;
+    border-bottom: 1px solid #1e1e2e;
+    padding: 1rem 2rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 2rem;
+'>
+    <div style='display:flex; align-items:center; gap:0.8rem;'>
+        <span style='font-size:1.4rem;'>🌸</span>
+        <span style='
+            font-family: Cormorant Garamond, serif;
+            font-size: 1.6rem;
+            font-weight: 600;
+            font-style: italic;
+            color: #a78bfa;
+            letter-spacing: 0.04em;
+        '>AskMyPDF</span>
+    </div>
+    <div style='
+        font-size: 0.8rem;
+        color: #4b5563;
+        font-family: Inter, sans-serif;
+        letter-spacing: 0.05em;
+    '>
+        MULTIMODAL RAG · GROQ AI
+    </div>
 </div>
 """, unsafe_allow_html=True)
 
-st.markdown("---")
+# ── HERO ──
+st.markdown("""
+<div style='text-align:center; padding: 3rem 1rem 2.5rem;'>
+    <div style='
+        display: inline-block;
+        background: rgba(109,40,217,0.12);
+        border: 1px solid rgba(109,40,217,0.3);
+        border-radius: 20px;
+        padding: 4px 14px;
+        font-size: 0.75rem;
+        color: #a78bfa;
+        letter-spacing: 0.1em;
+        margin-bottom: 1.2rem;
+        font-family: Inter, sans-serif;
+        font-weight: 500;
+    '>
+        POWERED BY LLAMA 3.1 · GROQ · FAST
+    </div>
+    <div style='
+        font-family: Cormorant Garamond, serif;
+        font-size: 4rem;
+        font-weight: 600;
+        font-style: italic;
+        color: #f1f5f9;
+        line-height: 1.1;
+        margin-bottom: 1rem;
+        letter-spacing: 0.02em;
+    '>
+        Chat with any PDF.<br/>
+        <span style='color: #a78bfa;'>Instantly.</span>
+    </div>
+    <div style='
+        font-size: 1.05rem;
+        color: #64748b;
+        font-family: Inter, sans-serif;
+        font-weight: 300;
+        letter-spacing: 0.02em;
+    '>
+        Upload any PDF and ask natural language questions.<br/>
+        Understands both text and images. Answers in seconds.
+    </div>
+</div>
+""", unsafe_allow_html=True)
+
+# ── FEATURE CARDS ──
+st.markdown("""
+<div style='
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 1rem;
+    margin: 0 0 3rem;
+'>
+    <div style='background:#13131a; border:1px solid #1e1e2e; border-radius:16px; padding:1.2rem;'>
+        <div style='font-size:1.5rem; margin-bottom:0.5rem;'>📄</div>
+        <div style='font-size:0.75rem; color:#6d28d9; font-weight:600; letter-spacing:0.08em; margin-bottom:0.3rem;'>STEP 1</div>
+        <div style='font-size:0.95rem; color:#e2e8f0; font-weight:500; margin-bottom:0.3rem;'>Upload</div>
+        <div style='font-size:0.8rem; color:#4b5563; line-height:1.5;'>Upload any PDF — notes, reports, research papers</div>
+    </div>
+    <div style='background:#13131a; border:1px solid #1e1e2e; border-radius:16px; padding:1.2rem;'>
+        <div style='font-size:1.5rem; margin-bottom:0.5rem;'>🔍</div>
+        <div style='font-size:0.75rem; color:#6d28d9; font-weight:600; letter-spacing:0.08em; margin-bottom:0.3rem;'>STEP 2</div>
+        <div style='font-size:0.95rem; color:#e2e8f0; font-weight:500; margin-bottom:0.3rem;'>Index</div>
+        <div style='font-size:0.8rem; color:#4b5563; line-height:1.5;'>Text and images extracted and stored as embeddings</div>
+    </div>
+    <div style='background:#13131a; border:1px solid #1e1e2e; border-radius:16px; padding:1.2rem;'>
+        <div style='font-size:1.5rem; margin-bottom:0.5rem;'>💬</div>
+        <div style='font-size:0.75rem; color:#6d28d9; font-weight:600; letter-spacing:0.08em; margin-bottom:0.3rem;'>STEP 3</div>
+        <div style='font-size:0.95rem; color:#e2e8f0; font-weight:500; margin-bottom:0.3rem;'>Ask</div>
+        <div style='font-size:0.8rem; color:#4b5563; line-height:1.5;'>Ask anything in natural language about your document</div>
+    </div>
+    <div style='background:#13131a; border:1px solid #1e1e2e; border-radius:16px; padding:1.2rem;'>
+        <div style='font-size:1.5rem; margin-bottom:0.5rem;'>✨</div>
+        <div style='font-size:0.75rem; color:#6d28d9; font-weight:600; letter-spacing:0.08em; margin-bottom:0.3rem;'>STEP 4</div>
+        <div style='font-size:0.95rem; color:#e2e8f0; font-weight:500; margin-bottom:0.3rem;'>Answer</div>
+        <div style='font-size:0.8rem; color:#4b5563; line-height:1.5;'>Get grounded answers with source page citations</div>
+    </div>
+</div>
+""", unsafe_allow_html=True)
+
+st.markdown("<div style='border-top:1px solid #1e1e2e; margin-bottom:2rem;'></div>", unsafe_allow_html=True)
 
 # ── Load models ──
 @st.cache_resource
@@ -155,8 +250,6 @@ if "images" not in st.session_state:
     st.session_state.images = []
 if "last_question" not in st.session_state:
     st.session_state.last_question = ""
-if "processing" not in st.session_state:
-    st.session_state.processing = False
 
 # ── Process PDF ──
 def process_pdf(uploaded_file):
@@ -209,7 +302,7 @@ def retrieve_context(collection, query):
     query_embedding = model.encode(query).tolist()
     results = collection.query(
         query_embeddings=[query_embedding],
-        n_results=3,
+        n_results=2,
         include=["documents","metadatas","distances"]
     )
     context = ""
@@ -219,153 +312,243 @@ def retrieve_context(collection, query):
         context += f"[Page {page_num}]:\n{doc}\n\n"
         source_pages.append(page_num)
     avg_distance = sum(results['distances'][0]) / len(results['distances'][0])
-    raw=max(0, min(100, round((1 - avg_distance/2)*100)))
-    confidence = min(100, raw + 30) 
+    confidence = max(0, min(100, round((1 - avg_distance/2)*100)))
     return context, source_pages, confidence
 
-# ── Layout ──
+# ── LAYOUT ──
 left, right = st.columns([1, 2], gap="large")
 
 with left:
     st.markdown("""
-    <div style='font-family:Cormorant Garamond,Georgia,serif;
-                font-size:1.5rem;font-weight:600;color:#7c1d4e;
-                margin-bottom:0.8rem;'>
-      📂 Upload your PDF
-    </div>
+    <div style='
+        background: #13131a;
+        border: 1px solid #1e1e2e;
+        border-radius: 16px;
+        padding: 1.5rem;
+        margin-bottom: 1rem;
+    '>
+        <div style='
+            font-size: 0.75rem;
+            color: #6d28d9;
+            font-weight: 600;
+            letter-spacing: 0.08em;
+            margin-bottom: 0.8rem;
+        '>UPLOAD DOCUMENT</div>
     """, unsafe_allow_html=True)
 
     uploaded_file = st.file_uploader(
-        "Click to browse or drag your PDF here",
-        type="pdf"
+        "Upload PDF",
+        type="pdf",
+        label_visibility="collapsed"
     )
 
+    st.markdown("</div>", unsafe_allow_html=True)
+
     if uploaded_file and not st.session_state.pdf_processed:
-        with st.spinner("🌸 Reading your PDF..."):
+        with st.spinner("Processing your PDF..."):
             col, pages, images = process_pdf(uploaded_file)
             st.session_state.collection = col
             st.session_state.images = images
             st.session_state.pdf_processed = True
             st.session_state.chat_history = []
             st.session_state.last_question = ""
-        st.success(f"✅ Done! {pages} pages indexed · {len(images)} diagrams found")
+        st.success(f"✅ {pages} pages indexed · {len(images)} diagrams found")
 
     if st.session_state.pdf_processed:
-        st.markdown("---")
+        st.markdown(f"""
+        <div style='
+            background: #13131a;
+            border: 1px solid #1e1e2e;
+            border-radius: 16px;
+            padding: 1.5rem;
+            margin-bottom: 1rem;
+        '>
+            <div style='
+                font-size: 0.75rem;
+                color: #6d28d9;
+                font-weight: 600;
+                letter-spacing: 0.08em;
+                margin-bottom: 1rem;
+            '>DOCUMENT STATUS</div>
+            <div style='display:flex; gap:1rem;'>
+                <div style='flex:1; background:#0a0a0f; border-radius:10px; padding:0.8rem; text-align:center;'>
+                    <div style='font-size:1.4rem; color:#a78bfa; font-weight:600;'>{len(st.session_state.chat_history)}</div>
+                    <div style='font-size:0.72rem; color:#4b5563; margin-top:2px;'>Questions</div>
+                </div>
+                <div style='flex:1; background:#0a0a0f; border-radius:10px; padding:0.8rem; text-align:center;'>
+                    <div style='font-size:1.4rem; color:#a78bfa; font-weight:600;'>{len(st.session_state.images)}</div>
+                    <div style='font-size:0.72rem; color:#4b5563; margin-top:2px;'>Diagrams</div>
+                </div>
+            </div>
+        </div>
+        """, unsafe_allow_html=True)
+
         if st.session_state.images:
             st.markdown("""
-            <div style='font-family:Cormorant Garamond,Georgia,serif;
-                        font-size:1.2rem;font-weight:600;color:#7c1d4e;
-                        margin-bottom:0.5rem;'>
-              🖼️ Diagrams
-            </div>""", unsafe_allow_html=True)
+            <div style='
+                background: #13131a;
+                border: 1px solid #1e1e2e;
+                border-radius: 16px;
+                padding: 1.5rem;
+                margin-bottom: 1rem;
+            '>
+                <div style='
+                    font-size: 0.75rem;
+                    color: #6d28d9;
+                    font-weight: 600;
+                    letter-spacing: 0.08em;
+                    margin-bottom: 1rem;
+                '>EXTRACTED DIAGRAMS</div>
+            """, unsafe_allow_html=True)
             cols = st.columns(2)
             for i, img_path in enumerate(st.session_state.images):
                 with cols[i % 2]:
                     st.image(img_path, use_column_width=True)
+            st.markdown("</div>", unsafe_allow_html=True)
 
-        if st.button("🔄 Upload new PDF"):
+        if st.button("🔄 Upload New PDF"):
             st.session_state.pdf_processed = False
             st.session_state.chat_history = []
             st.session_state.last_question = ""
-            st.session_state.processing = False
             st.rerun()
 
 with right:
     st.markdown("""
-    <div style='font-family:Cormorant Garamond,Georgia,serif;
-                font-size:1.5rem;font-weight:600;color:#7c1d4e;
-                margin-bottom:0.8rem;'>
-      💬 Chat with your PDF
-    </div>
+    <div style='
+        background: #13131a;
+        border: 1px solid #1e1e2e;
+        border-radius: 16px;
+        padding: 1.5rem;
+        margin-bottom: 1rem;
+        min-height: 480px;
+    '>
+        <div style='
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding-bottom: 1rem;
+            border-bottom: 1px solid #1e1e2e;
+            margin-bottom: 1.5rem;
+        '>
+            <div style='font-size:0.75rem; color:#6d28d9; font-weight:600; letter-spacing:0.08em;'>CONVERSATION</div>
+            <div style='
+                background: rgba(109,40,217,0.15);
+                border: 1px solid rgba(109,40,217,0.3);
+                border-radius: 8px;
+                padding: 3px 10px;
+                font-size: 0.72rem;
+                color: #a78bfa;
+            '>GROQ · FAST</div>
+        </div>
     """, unsafe_allow_html=True)
 
-    # ── Chat history display ──
+    if not st.session_state.chat_history:
+        if st.session_state.pdf_processed:
+            st.markdown("""
+            <div style='text-align:center; padding:4rem 2rem; color:#2d2d3d;
+                        font-family:Cormorant Garamond,serif; font-size:1.1rem; font-style:italic;'>
+                ✨ Document ready — ask your first question below
+            </div>""", unsafe_allow_html=True)
+        else:
+            st.markdown("""
+            <div style='text-align:center; padding:4rem 2rem; color:#2d2d3d;
+                        font-family:Cormorant Garamond,serif; font-size:1.1rem; font-style:italic;'>
+                🌸 Upload a PDF on the left to begin
+            </div>""", unsafe_allow_html=True)
+
     for chat in st.session_state.chat_history:
         st.markdown(f"""
-        <div style='display:flex;justify-content:flex-end;margin:6px 0;'>
-          <div style='background:linear-gradient(135deg,#e879a0,#7c1d4e);
-                      color:white !important;padding:12px 18px;
-                      border-radius:18px 18px 4px 18px;
-                      max-width:75%;font-size:0.92rem;line-height:1.5;
-                      box-shadow:0 3px 12px rgba(232,121,160,0.3);'>
-            🙋‍♀️ {chat["question"]}
-          </div>
+        <div style='display:flex; justify-content:flex-end; margin:0 0 8px;'>
+            <div style='
+                background: #1e1e2e;
+                color: #e2e8f0 !important;
+                padding: 12px 16px;
+                border-radius: 16px 16px 4px 16px;
+                max-width: 78%;
+                font-size: 0.9rem;
+                line-height: 1.6;
+                border: 1px solid #2d2d3d;
+            '>{chat["question"]}</div>
         </div>
         """, unsafe_allow_html=True)
 
         st.markdown(f"""
-        <div style='display:flex;justify-content:flex-start;margin:6px 0;'>
-          <div style='background:white;color:#2d1b2e !important;
-                      padding:12px 18px;border-radius:18px 18px 18px 4px;
-                      max-width:75%;font-size:0.92rem;line-height:1.6;
-                      border-left:4px solid #e879a0;
-                      box-shadow:0 3px 12px rgba(0,0,0,0.07);'>
-            🌸 {chat["answer"]}
-          </div>
+        <div style='display:flex; justify-content:flex-start; margin:0 0 8px;'>
+            <div style='
+                background: rgba(109,40,217,0.1);
+                color: #e2e8f0 !important;
+                padding: 12px 16px;
+                border-radius: 16px 16px 16px 4px;
+                max-width: 78%;
+                font-size: 0.9rem;
+                line-height: 1.7;
+                border-left: 3px solid #6d28d9;
+                border-top: 1px solid rgba(109,40,217,0.2);
+                border-right: 1px solid rgba(109,40,217,0.2);
+                border-bottom: 1px solid rgba(109,40,217,0.2);
+            '>{chat["answer"]}</div>
         </div>
         """, unsafe_allow_html=True)
 
         conf = chat["confidence"]
-        bar_color = "#e879a0" if conf >= 70 else "#f9a8d4" if conf >= 40 else "#fce7f3"
+        bar_color = "#6d28d9" if conf >= 70 else "#4f46e5" if conf >= 40 else "#2d2d3d"
         sources_html = " ".join([
-            f'<span style="background:#fff0f7;color:#7c1d4e !important;'
-            f'border:1px solid #f9a8d4;border-radius:10px;'
-            f'padding:2px 10px;font-size:0.78rem;font-weight:600;">'
-            f'📄 Page {p}</span>'
+            f'<span style="background:#1e1e2e;color:#a78bfa !important;'
+            f'border:1px solid #2d2d3d;border-radius:6px;'
+            f'padding:2px 8px;font-size:0.75rem;">Page {p}</span>'
             for p in chat["sources"]
         ])
         st.markdown(f"""
-        <div style='background:rgba(255,255,255,0.9);border-radius:14px;
-                    padding:10px 16px;margin:4px 0 14px;
-                    border:1px solid #fce7f3;font-size:0.82rem;color:#7c1d4e !important;'>
-          <strong>📊 Confidence: {conf}%</strong>
-          <div style='background:#fce7f3;border-radius:8px;height:6px;margin:6px 0;'>
-            <div style='background:{bar_color};width:{conf}%;height:6px;border-radius:8px;'></div>
-          </div>
-          📖 Sources: {sources_html}
+        <div style='
+            background: #0d0d14;
+            border-radius: 10px;
+            padding: 10px 14px;
+            margin: 0 0 20px;
+            border: 1px solid #1e1e2e;
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            flex-wrap: wrap;
+        '>
+            <div style='font-size:0.78rem; color:#4b5563;'>
+                Confidence <span style='color:#a78bfa; font-weight:600; margin-left:4px;'>{conf}%</span>
+            </div>
+            <div style='flex:1; min-width:80px; background:#1e1e2e; border-radius:4px; height:4px;'>
+                <div style='background:{bar_color}; width:{conf}%; height:4px; border-radius:4px;'></div>
+            </div>
+            <div style='font-size:0.78rem; color:#4b5563;'>Sources: {sources_html}</div>
         </div>
         """, unsafe_allow_html=True)
 
-    # ── Empty state ──
-    if not st.session_state.chat_history:
-        if st.session_state.pdf_processed:
-            st.markdown("""
-            <div style='text-align:center;padding:3rem;color:#c084a0;
-                        font-style:italic;
-                        font-family:Cormorant Garamond,Georgia,serif;
-                        font-size:1.15rem;'>
-              ✨ PDF is ready — ask me anything below 🌸
-            </div>""", unsafe_allow_html=True)
-        else:
-            st.markdown("""
-            <div style='text-align:center;padding:3rem;color:#c084a0;
-                        font-style:italic;
-                        font-family:Cormorant Garamond,Georgia,serif;
-                        font-size:1.15rem;'>
-              🌸 Upload a PDF on the left to get started ✨
-            </div>""", unsafe_allow_html=True)
-
-    st.markdown("---")
+    st.markdown("</div>", unsafe_allow_html=True)
 
     if st.session_state.pdf_processed:
         st.markdown("""
-        <div style='color:#7c1d4e;
-                    font-family:Cormorant Garamond,Georgia,serif;
-                    font-size:1.15rem;font-weight:600;margin-bottom:4px;'>
-          ✍️ Your question:
-        </div>""", unsafe_allow_html=True)
+        <div style='
+            background: #13131a;
+            border: 1px solid #1e1e2e;
+            border-radius: 16px;
+            padding: 1.2rem 1.5rem;
+        '>
+            <div style='
+                font-size: 0.75rem;
+                color: #6d28d9;
+                font-weight: 600;
+                letter-spacing: 0.08em;
+                margin-bottom: 0.8rem;
+            '>ASK A QUESTION</div>
+        """, unsafe_allow_html=True)
 
-        # ── KEY FIX: use form to prevent re-triggering ──
         with st.form(key="question_form", clear_on_submit=True):
             question = st.text_input(
                 "question",
-                placeholder="e.g. What are the main topics covered? ✨",
+                placeholder="e.g. What are the main topics covered?",
                 label_visibility="collapsed"
             )
-            submitted = st.form_submit_button("Send ✦")
+            submitted = st.form_submit_button("Send →")
 
-        # Only process if submitted AND question is new
+        st.markdown("</div>", unsafe_allow_html=True)
+
         if submitted and question.strip() and question.strip() != st.session_state.last_question:
             st.session_state.last_question = question.strip()
 
@@ -381,44 +564,33 @@ Context:
 Question: {question}
 Answer:"""
 
-            st.markdown(f"""
-            <div style='display:flex;justify-content:flex-end;margin:6px 0;'>
-              <div style='background:linear-gradient(135deg,#e879a0,#7c1d4e);
-                          color:white !important;padding:12px 18px;
-                          border-radius:18px 18px 4px 18px;
-                          max-width:75%;font-size:0.92rem;line-height:1.5;'>
-                🙋‍♀️ {question}
-              </div>
-            </div>""", unsafe_allow_html=True)
-
             stream_box = st.empty()
             full_answer = ""
 
-            stream = ollama.chat(
-                model='llama3.2:3b',
-                messages=[{'role':'user','content':prompt}],
-                stream=True
+            stream = groq_client.chat.completions.create(
+                model="llama-3.1-8b-instant",
+                messages=[{"role": "user", "content": prompt}],
+                stream=True,
+                max_tokens=1000
             )
+
             for chunk in stream:
-                token = chunk['message']['content']
+                token = chunk.choices[0].delta.content or ""
                 full_answer += token
                 stream_box.markdown(f"""
-                <div style='background:white;color:#2d1b2e !important;
-                            padding:12px 18px;border-radius:18px 18px 18px 4px;
-                            max-width:75%;font-size:0.92rem;line-height:1.6;
-                            border-left:4px solid #e879a0;
-                            box-shadow:0 3px 12px rgba(0,0,0,0.07);'>
-                  🌸 {full_answer}▌
-                </div>""", unsafe_allow_html=True)
+                <div style='
+                    background: rgba(109,40,217,0.1);
+                    color: #e2e8f0 !important;
+                    padding: 12px 16px;
+                    border-radius: 16px;
+                    font-size: 0.9rem;
+                    line-height: 1.7;
+                    border: 1px solid rgba(109,40,217,0.2);
+                    border-left: 3px solid #6d28d9;
+                    margin-top: 1rem;
+                '>{full_answer}▌</div>""", unsafe_allow_html=True)
 
-            stream_box.markdown(f"""
-            <div style='background:white;color:#2d1b2e !important;
-                        padding:12px 18px;border-radius:18px 18px 18px 4px;
-                        max-width:75%;font-size:0.92rem;line-height:1.6;
-                        border-left:4px solid #e879a0;
-                        box-shadow:0 3px 12px rgba(0,0,0,0.07);'>
-              🌸 {full_answer}
-            </div>""", unsafe_allow_html=True)
+            stream_box.empty()
 
             st.session_state.chat_history.append({
                 "question": question,
@@ -429,7 +601,15 @@ Answer:"""
             st.rerun()
     else:
         st.markdown("""
-        <div style='text-align:center;padding:1rem;color:#c084a0;
-                    font-style:italic;font-size:0.9rem;'>
-          👈 Upload a PDF first to start chatting
+        <div style='
+            background: #13131a;
+            border: 1px solid #1e1e2e;
+            border-radius: 16px;
+            padding: 1.2rem 1.5rem;
+            text-align: center;
+            color: #2d2d3d;
+            font-style: italic;
+            font-size: 0.9rem;
+        '>
+            👈 Upload a PDF first to start chatting
         </div>""", unsafe_allow_html=True)

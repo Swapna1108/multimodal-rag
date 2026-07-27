@@ -1,0 +1,9 @@
+streamlit 
+PyMuPDF 
+sentence-transformers 
+chromadb 
+pillow 
+pdfplumber 
+torch 
+groq 
+python-dotenv
